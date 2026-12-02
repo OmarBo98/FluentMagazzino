@@ -137,6 +137,10 @@ table.t td.dim{color:var(--ink-500)}
 table.t .sub{display:block;font-size:11px;color:var(--ink-500);font-weight:400}
 
 /* ---------- campi modificabili: devono sembrare campi ---------- */
+#msgTesto{width:100%;box-sizing:border-box;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+  padding:10px 12px;border:1px solid var(--ink-200);border-radius:8px;background:var(--ink-50);color:var(--ink-900);resize:vertical}
+#msgTesto:focus{outline:none;border-color:var(--em-600);box-shadow:0 0 0 3px var(--em-100);background:#fff}
+#msgEsito select.ed{max-width:280px}
 input.ed,select.ed,textarea.ed{
   font:inherit;font-size:12.5px;color:var(--ink-900);background:#fcfdff;
   border:1px solid var(--ink-300);border-radius:var(--r-s);padding:3px 7px;width:100%;
@@ -454,6 +458,20 @@ tr.riga-no td{opacity:.5}
     </div></div>
     <div class="card" id="furgDett" style="display:none"><h3 id="furgDettT">A bordo</h3>
       <div class="bd flush"><div class="tw" id="furgDettB"></div></div></div>
+
+    <div class="card" id="msgCard"><h3>Inventario dal messaggio del tecnico<span class="hint">incolla il messaggio così com'è: l'app riconosce le righe e dice quali non ha saputo abbinare</span></h3>
+      <div class="bd">
+        <textarea id="msgTesto" rows="7" placeholder="Incolla qui il messaggio del tecnico.&#10;Una riga per articolo, la quantità prima o dopo il nome — va bene come l'ha scritta lui:&#10;&#10;fogli arod 25&#10;12 vaschette collanti&#10;- bomboletta piretro: 4&#10;trappole topi 30 pz"></textarea>
+        <div class="bar" style="margin:10px 0 0">
+          <span class="sub">Le quantità diventano il totale a bordo e si registrano come dotazione: il magazzino non cambia.</span>
+          <div class="gap"></div>
+          <button class="b" id="bMsgPulisci">Svuota</button>
+          <button class="b pri" id="bMsgCarica">Carica inventario furgone</button>
+        </div>
+        <div id="msgChiedi" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--ink-200);border-radius:8px;background:var(--ink-50)"></div>
+        <div id="msgEsito" style="display:none;margin-top:12px"></div>
+      </div>
+    </div>
 
     <div class="card" id="dotCard"><h3>Carica un furgone<span class="hint">più articoli in una volta; la dotazione già a bordo non tocca la giacenza di magazzino</span></h3>
       <div class="bd">
@@ -5876,6 +5894,9 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
   applicaPrezzi: applicaPrezzi, SEED_PREZZI: function () { return SEED_PREZZI; },
+  msgRiga: function (t) { return msgRiga(t); },
+  msgCandidati: function (t) { return msgCandidati(t); },
+  msgLeggi: function (t) { return msgLeggi(t); },
   leggiConsumi: leggiConsumi, consRegistra: consRegistra, consElimina: consElimina,
   consRighe: consRighe, consData: consData, rCons: rCons,
   pendCons: function (v) { if (v !== undefined) { pendCons = v; rCons(); } return pendCons; },
@@ -5890,6 +5911,265 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   gdEntra: gdEntra, gdTira: gdTira, gdSpingi: gdSpingi, gdStato: gdStato, gdConf: gdConf,
   gdRiprendi: gdRiprendi, gdChiedi: gdChiedi,
   gdConfScrivi: gdConfScrivi, gdChiEntra: gdChiEntra, gdEsci: gdEsci};
+
+/* ============ INVENTARIO DEL FURGONE DAL MESSAGGIO DEL TECNICO ============
+   I tecnici mandano l'inventario a modo loro: una riga per articolo, la
+   quantità a volte prima e a volte dopo, abbreviata, con o senza unità.
+   Qui si incolla il messaggio così com'è. L'app riconosce le righe, le
+   abbina agli articoli e — questo è il punto — dice chiaramente quali non
+   ha saputo abbinare, invece di tirare a indovinare: una dotazione sbagliata
+   resterebbe nei dati senza che nessuno se ne accorga.                     */
+
+var msgEsiti = [];        /* una voce per riga riconosciuta del messaggio */
+var msgFurg  = '';        /* il furgone scelto quando si preme il bottone */
+
+var MSG_UM = 'pz|pezzi|pezzo|kg|chili|chilo|g|gr|grammi|lt|l|litri|litro|ml|cc|conf|confezioni|buste|bustine|blister|rotoli|scatole|cartoni|sacchi|flaconi|barattoli|fogli|tubi|mt|metri';
+
+function msgNum(s) {
+  var n = parseFloat(String(s).replace(',', '.'));
+  return isNaN(n) ? null : n;
+}
+
+/* Toglie quel che sta davanti alla riga vera: data e nome di WhatsApp,
+   trattini, pallini, emoji. I numeri iniziali NON si toccano: spesso sono
+   la quantità. */
+function msgPulisci(r) {
+  var t = String(r);
+  t = t.replace(/^\s*\[?\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4},?\s*\d{1,2}[:.]\d{2}(?::\d{2})?\]?\s*[^:]{0,40}:\s*/, '');
+  t = t.replace(/[•●▪·–—→✅✔️]/g, ' ');
+  t = t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ' ');
+  t = t.replace(/^[\s\-*>#]+/, '');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+/* Da una riga tira fuori nome e quantità, provando prima in coda e poi in testa. */
+function msgRiga(raw) {
+  var t = msgPulisci(raw);
+  if (t.length < 2) return null;
+  var m, nome = '', q = null;
+
+  m = t.match(new RegExp('^(.*?[a-zA-Z].*?)[\\s:.=\\-]*(\\d+(?:[.,]\\d+)?)\\s*(?:' + MSG_UM + ')?\\.?$', 'i'));
+  if (m) { nome = m[1]; q = msgNum(m[2]); }
+
+  if (q === null) {
+    m = t.match(new RegExp('^(\\d+(?:[.,]\\d+)?)\\s*(?:' + MSG_UM + ')?\\s*(?:x|\\u00D7|di|-)?\\s+(.*[a-zA-Z].*)$', 'i'));
+    if (m) { q = msgNum(m[1]); nome = m[2]; }
+  }
+  if (q === null) return null;
+
+  nome = nome.replace(/[\s:.=,\-]+$/, '').replace(new RegExp('\\s+(?:' + MSG_UM + ')$', 'i'), '')
+             .replace(/\s+[x\u00D7]$/i, '').replace(/[\s:.=,\-]+$/, '').trim();
+  if (norm(nome).replace(/[^a-z]/g, '').length < 3) return null;
+  return {raw: t, nome: nome, q: q};
+}
+
+/* Peso delle parole: «trappola» sta in mezzo magazzino e vale poco,
+   «brodifacoum» ne indica uno solo e vale molto. */
+/* una parola conta se è lunga, oppure se è un numero: «40» distingue due lampade */
+function msgUtile(p) { return p.length > 2 || /\d/.test(p); }
+/* «54 x 31» e «54x31» sono la stessa misura */
+function msgNorm(s) { return norm(s).replace(/(\d)\s*x\s*(\d)/g, '$1x$2'); }
+
+var msgPeso = null;
+function msgPesi() {
+  if (msgPeso) return msgPeso;
+  msgPeso = {};
+  S.art.forEach(function (a) {
+    var v = {};
+    msgNorm(a.voce).split(' ').forEach(function (p) { if (msgUtile(p)) v[p] = 1; });
+    Object.keys(v).forEach(function (p) { msgPeso[p] = (msgPeso[p] || 0) + 1; });
+  });
+  return msgPeso;
+}
+function msgTok(s) {
+  var o = [], f = msgPesi();
+  msgNorm(s).split(' ').forEach(function (p) { if (msgUtile(p)) o.push({p: p, w: 1 / (1 + (f[p] || 0))}); });
+  return o;
+}
+/* «vaschetta» e «vaschette», «collante» e «collanti», «trappole» e «trappola»:
+   per chi scrive di fretta sono la stessa parola, e il prefisso in comune basta a dirlo. */
+function msgSim(x, y) {
+  if (x === y) return 1;
+  var n = Math.min(x.length, y.length), i = 0;
+  while (i < n && x.charAt(i) === y.charAt(i)) i++;
+  if (i >= 5) return 0.92;
+  if (i >= 4) return (i >= n - 1) ? 0.88 : 0.6;
+  return 0;
+}
+/* Due facce dello stesso giudizio: quanto dell'articolo è stato scritto
+   (se no «vaschette collanti» vincerebbe su «vaschette collanti piccole»)
+   e quanto di quel che ha scritto il tecnico trova posto nell'articolo. */
+function msgPunti(scritto, voce) {
+  var a = msgTok(scritto), b = msgTok(voce);
+  if (!a.length || !b.length) return 0;
+  var coprB = 0, totB = 0, coprA = 0, totA = 0, i, j, best;
+  for (i = 0; i < b.length; i++) {
+    totB += b[i].w; best = 0;
+    for (j = 0; j < a.length; j++) best = Math.max(best, msgSim(a[j].p, b[i].p));
+    coprB += b[i].w * best;
+  }
+  for (i = 0; i < a.length; i++) {
+    totA += a[i].w; best = 0;
+    for (j = 0; j < b.length; j++) best = Math.max(best, msgSim(a[i].p, b[j].p));
+    coprA += a[i].w * best;
+  }
+  return 0.65 * (coprB / totB) + 0.35 * (coprA / totA);
+}
+function msgCandidati(nome) {
+  var out = [];
+  S.art.forEach(function (a) {
+    if (msgNorm(a.voce) === msgNorm(nome)) { out.push({id: a.id, voce: a.voce, p: 1.5}); return; }
+    var p = msgPunti(nome, a.voce);
+    if (p > 0.18) out.push({id: a.id, voce: a.voce, p: p});
+  });
+  out.sort(function (x, y) { return y.p - x.p; });
+  return out.slice(0, 5);
+}
+
+function msgLeggi(testo) {
+  msgEsiti = [];
+  String(testo).split(/[\r\n]+/).forEach(function (r) {
+    var x = msgRiga(r);
+    if (!x) { if (msgPulisci(r).length > 2) msgEsiti.push({raw: msgPulisci(r), nome: '', q: null, cand: [], art: '', stato: 'salto'}); return; }
+    var c = msgCandidati(x.nome);
+    var buono = c.length && c[0].p >= 0.62;
+    var netto = buono && (c.length === 1 || c[0].p - c[1].p > 0.12);
+    /* quando è quasi certo lo propongo già scelto, ma lo segnalo: meglio una riga
+       da controllare che costringere a ripescare a mano una cosa ovvia. */
+    msgEsiti.push({raw: x.raw, nome: x.nome, q: x.q, cand: c,
+      art: buono ? c[0].id : '',
+      stato: netto ? 'ok' : (buono ? 'forse' : (c.length ? 'scegli' : 'niente'))});
+  });
+  return msgEsiti;
+}
+
+/* --- la domanda: per quale furgone? --- */
+function msgChiedi() {
+  var box = el('msgChiedi');
+  var s = '<div class="f" style="max-width:420px"><label>Per quale furgone è questo inventario?</label>' +
+    '<select id="msgFurgSel"><option value="">— scegli il furgone —</option>' +
+    S.furgoni.map(function (f) {
+      return '<option value="' + f.id + '"' + (f.id === msgFurg ? ' selected' : '') + '>' +
+        esc(f.dip + ' · ' + f.targa + ' · ' + f.az) + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="bar" style="margin:10px 0 0">' +
+    '<span class="sub">Le quantità del messaggio diventano il totale a bordo, come dotazione: la giacenza di magazzino non cambia.</span>' +
+    '<div class="gap"></div>' +
+    '<button class="b" id="bMsgAnnulla">Annulla</button>' +
+    '<button class="b pri" id="bMsgVai">Leggi il messaggio</button></div>';
+  box.innerHTML = s;
+  box.style.display = '';
+  el('bMsgAnnulla').onclick = function () { box.style.display = 'none'; box.innerHTML = ''; };
+  el('bMsgVai').onclick = function () {
+    var fid = el('msgFurgSel').value;
+    if (!fid) { el('msgFurgSel').focus(); return; }
+    msgFurg = fid;
+    box.style.display = 'none'; box.innerHTML = '';
+    msgLeggi(el('msgTesto').value);
+    rMsg();
+  };
+  var sel = el('msgFurgSel');
+  if (sel) sel.focus();
+}
+
+function msgApplica() {
+  var usate = 0;
+  msgEsiti.forEach(function (e) {
+    if (!e.art || e.q === null) return;
+    dotQ[e.art] = String(e.q);
+    usate++;
+  });
+  if (!usate) return 0;
+  var fs = el('dtFurg');
+  if (fs) {
+    if (fs.getAttribute('data-n') !== String(S.furgoni.length)) rDot();
+    fs.value = msgFurg;
+  }
+  el('dtModo').value = 'set';            /* il tecnico conta quel che c'è, non quel che aggiunge */
+  el('dtProv').value = 'dotazione';      /* ricognizione: il magazzino non si tocca */
+  if (!el('dtRif').value.trim()) el('dtRif').value = 'inventario del tecnico';
+  rDot();
+  return usate;
+}
+
+function rMsg() {
+  var box = el('msgEsito');
+  if (!msgEsiti.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = '';
+  var ok = msgEsiti.filter(function (e) { return e.art; }).length;
+  var fo = msgEsiti.filter(function (e) { return e.stato === 'forse'; }).length;
+  var da = msgEsiti.filter(function (e) { return !e.art && e.stato !== 'salto'; }).length;
+  var sa = msgEsiti.filter(function (e) { return e.stato === 'salto'; }).length;
+
+  var h = '<div class="bar" style="margin:0 0 8px"><b>' + plur(ok, 'riga abbinata', 'righe abbinate') +
+    '</b> su <b>' + esc(furgNome(msgFurg)) + '</b>' +
+    (fo ? ' · <span style="color:var(--am-700)">' + plur(fo, 'riga da controllare', 'righe da controllare') + '</span>' : '') +
+    (da ? ' · <span style="color:var(--am-700)">' + plur(da, 'riga da abbinare a mano', 'righe da abbinare a mano') + '</span>' : '') +
+    (sa ? ' · <span class="dim">' + plur(sa, 'riga senza quantità, saltata', 'righe senza quantità, saltate') + '</span>' : '') +
+    '<div class="gap"></div><button class="b" id="bMsgChiudi">Chiudi</button></div>';
+
+  h += '<div class="tw"><table class="t"><thead><tr><th>Riga del messaggio</th><th class="n">Quantità</th>' +
+    '<th>Articolo di magazzino</th><th></th></tr></thead><tbody>';
+  msgEsiti.forEach(function (e, i) {
+    if (e.stato === 'salto') {
+      h += '<tr><td class="dim">' + esc(e.raw) + '</td><td class="n dim">—</td>' +
+        '<td class="dim">nessuna quantità nella riga</td><td></td></tr>';
+      return;
+    }
+    var sel = '<select class="ed" data-msgsel="' + i + '"><option value="">— non caricarla —</option>' +
+      (e.cand.length ? '<optgroup label="i più probabili">' : '') +
+      e.cand.map(function (c) {
+        return '<option value="' + c.id + '"' + (c.id === e.art ? ' selected' : '') + '>' +
+          esc(c.voce) + '</option>';
+      }).join('') +
+      '</optgroup><optgroup label="tutti gli articoli">' +
+      S.art.slice().sort(function (x, y) { return norm(x.voce) < norm(y.voce) ? -1 : 1; }).map(function (a) {
+        return '<option value="' + a.id + '"' + (a.id === e.art ? ' selected' : '') + '>' + esc(a.voce) + '</option>';
+      }).join('') + '</optgroup></select>';
+    var segno = e.stato === 'forse' ? '<span class="p sotto">da controllare</span>'
+              : (e.art ? '<span class="p" style="color:var(--em-700)">abbinata</span>'
+                       : '<span class="p sotto">da scegliere</span>');
+    h += '<tr' + (e.stato === 'ok' ? '' : ' style="background:var(--am-50)"') + '>' +
+      '<td class="voce">' + esc(e.raw) + '</td>' +
+      '<td class="n mono">' + nf(e.q, 2) + '</td>' +
+      '<td>' + sel + '</td><td>' + segno + '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+  h += '<div class="bar" style="margin:10px 0 0"><span class="sub">Quando è a posto, le quantità finiscono nelle caselle del riquadro «Carica un furgone» qui sotto: lì controlli e poi registri.</span>' +
+    '<div class="gap"></div><button class="b pri" id="bMsgPorta">Porta nelle caselle</button></div>';
+  box.innerHTML = h;
+
+  el('bMsgChiudi').onclick = function () { msgEsiti = []; rMsg(); };
+  el('bMsgPorta').onclick = function () {
+    var n = msgApplica();
+    if (!n) { toast('Nessuna riga abbinata: scegli almeno un articolo.'); return; }
+    toast(plur(n, 'quantità portata nelle caselle', 'quantità portate nelle caselle'));
+    var c = el('dotCard');
+    if (c && c.scrollIntoView) c.scrollIntoView({behavior: 'smooth', block: 'start'});
+  };
+}
+
+el('bMsgCarica').onclick = function () {
+  if (!el('msgTesto').value.trim()) { el('msgTesto').focus(); toast('Incolla prima il messaggio del tecnico.'); return; }
+  if (!S.furgoni.length) { toast('Non c\'è nessun furgone registrato.'); return; }
+  msgChiedi();
+};
+el('bMsgPulisci').onclick = function () {
+  el('msgTesto').value = ''; msgEsiti = []; rMsg();
+  var b = el('msgChiedi'); b.style.display = 'none'; b.innerHTML = '';
+};
+document.addEventListener('change', function (ev) {
+  var t = ev.target;
+  if (!t || !t.getAttribute) return;
+  var i = t.getAttribute('data-msgsel');
+  if (i === null || i === undefined) return;
+  var e = msgEsiti[Number(i)];
+  if (!e) return;
+  e.art = t.value;
+  e.stato = t.value ? 'ok' : 'scegli';
+  rMsg();
+});
+
 })();
 </script>
 </body>
