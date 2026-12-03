@@ -141,6 +141,10 @@ table.t .sub{display:block;font-size:11px;color:var(--ink-500);font-weight:400}
   padding:10px 12px;border:1px solid var(--ink-200);border-radius:8px;background:var(--ink-50);color:var(--ink-900);resize:vertical}
 #msgTesto:focus{outline:none;border-color:var(--em-600);box-shadow:0 0 0 3px var(--em-100);background:#fff}
 #msgEsito select.ed{max-width:280px}
+.in-pdf #bGiaPdf,.in-pdf #bAddArt{display:none}
+.in-pdf .tw{max-height:none!important;overflow:visible!important}
+.in-pdf table.t thead th,.in-pdf table.t tr.tot td{position:static!important}
+.in-pdf table.t{width:100%!important}
 input.ed,select.ed,textarea.ed{
   font:inherit;font-size:12.5px;color:var(--ink-900);background:#fcfdff;
   border:1px solid var(--ink-300);border-radius:var(--r-s);padding:3px 7px;width:100%;
@@ -442,6 +446,7 @@ tr.riga-no td{opacity:.5}
       </select>
       <label><input type="checkbox" id="fNoMon" checked> mostra i non monitorati</label>
       <div class="gap"></div>
+      <button class="b" id="bGiaPdf">Scarica PDF</button>
       <button class="b" id="bAddArt">+ Articolo</button>
     </div>
     <div class="chips" id="giaChips" style="margin-bottom:12px"></div>
@@ -6169,6 +6174,128 @@ document.addEventListener('change', function (ev) {
   e.stato = t.value ? 'ok' : 'scegli';
   rMsg();
 });
+
+
+/* ====================== LA PAGINA GIACENZE IN PDF ======================
+   Non una ricostruzione della tabella, ma una fotografia della sezione così
+   com'è a monitor: stessi colori, stesse pastiglie di stato, stessi filtri
+   attivi. Le due librerie arrivano dalla rete solo quando si preme il
+   bottone — l'app si apre lo stesso anche senza.                         */
+
+var PDF_LIB = [
+  'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+];
+
+function pdfScript(src) {
+  return new Promise(function (ok, no) {
+    var s = document.createElement('script');
+    s.src = src; s.onload = ok;
+    s.onerror = function () { no(new Error('non raggiungibile')); };
+    document.head.appendChild(s);
+  });
+}
+function pdfPronto() {
+  if (window.html2canvas && window.jspdf) return Promise.resolve();
+  return pdfScript(PDF_LIB[0]).then(function () { return pdfScript(PDF_LIB[1]); });
+}
+
+function pdfOggiTesto() {
+  var m = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio',
+           'agosto','settembre','ottobre','novembre','dicembre'];
+  var d = new Date();
+  return d.getDate() + ' ' + m[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+/* Il riquadro della tabella a monitor scorre: per la foto va aperto tutto,
+   altrimenti nel PDF finirebbero solo le righe che si vedono adesso. */
+function pdfApri(sec) {
+  var mem = [], largo = 0;
+  var caselle = sec.querySelectorAll('.tw, .tall');
+  Array.prototype.forEach.call(caselle, function (c) {
+    mem.push({el: c, h: c.style.maxHeight, o: c.style.overflow});
+    largo = Math.max(largo, c.scrollWidth);
+    c.style.maxHeight = 'none'; c.style.overflow = 'visible';
+  });
+  sec.classList.add('in-pdf');
+  /* a monitor la tabella scorre anche di lato: nella foto deve starci tutta,
+     altrimenti le ultime colonne sparirebbero senza che nessuno se ne accorga */
+  var secW = sec.style.width, secMax = sec.style.maxWidth;
+  var serve = Math.ceil(largo) + 4;
+  var allargata = serve > sec.clientWidth;
+  if (allargata) { sec.style.width = serve + 'px'; sec.style.maxWidth = 'none'; }
+  return {
+    larghezza: allargata ? serve : sec.clientWidth,
+    chiudi: function () {
+      mem.forEach(function (x) { x.el.style.maxHeight = x.h; x.el.style.overflow = x.o; });
+      sec.style.width = secW; sec.style.maxWidth = secMax;
+      sec.classList.remove('in-pdf');
+    }
+  };
+}
+
+function pdfGia() {
+  var b = el('bGiaPdf');
+  var sec = el('sec-gia');
+  if (!sec) return;
+  var testo = b.textContent;
+  b.disabled = true; b.textContent = 'Preparo il PDF…';
+
+  pdfPronto().then(function () {
+    var ap = pdfApri(sec), chiudi = ap.chiudi;
+    var alto = sec.scrollHeight;
+    /* oltre un certo numero di righe la foto a doppia risoluzione non ci sta
+       in memoria: si scende di qualità invece di fallire */
+    var scala = alto > 6000 ? 1 : (alto > 3000 ? 1.5 : 2);
+    var sfondo = getComputedStyle(document.body).backgroundColor || '#ffffff';
+    return window.html2canvas(sec, {
+      scale: scala, backgroundColor: sfondo, useCORS: true, logging: false,
+      width: ap.larghezza, windowWidth: Math.max(ap.larghezza, document.documentElement.clientWidth),
+      scrollX: 0, scrollY: -window.scrollY
+    }).then(function (canvas) {
+      chiudi();
+      return canvas;
+    }, function (e) { chiudi(); throw e; });
+  }).then(function (canvas) {
+    var jsPDF = window.jspdf.jsPDF;
+    var pdf = new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
+    var pw = pdf.internal.pageSize.getWidth();
+    var ph = pdf.internal.pageSize.getHeight();
+    var marg = 6, piede = 7;
+    var larg = pw - marg * 2;
+    var utile = ph - marg - piede;                 /* quanto spazio ha la foto su una pagina */
+    var mmPerPx = larg / canvas.width;
+    var pxPerPagina = Math.floor(utile / mmPerPx);
+    var pagine = Math.max(1, Math.ceil(canvas.height / pxPerPagina));
+    var data = pdfOggiTesto();
+
+    for (var i = 0; i < pagine; i++) {
+      if (i) pdf.addPage();
+      var y = i * pxPerPagina;
+      var h = Math.min(pxPerPagina, canvas.height - y);
+      var fetta = document.createElement('canvas');
+      fetta.width = canvas.width; fetta.height = h;
+      var cx = fetta.getContext('2d');
+      cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, fetta.width, fetta.height);
+      cx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      pdf.addImage(fetta.toDataURL('image/jpeg', 0.92), 'JPEG', marg, marg, larg, h * mmPerPx);
+      pdf.setFontSize(8);
+      pdf.setTextColor(130);
+      pdf.text('Giacenze · ' + data, marg, ph - 3);
+      pdf.text('pagina ' + (i + 1) + ' di ' + pagine, pw - marg, ph - 3, {align: 'right'});
+    }
+    pdf.save('Giacenze_' + oggi() + '.pdf');
+    b.disabled = false; b.textContent = testo;
+    toast('PDF scaricato' + (pagine > 1 ? ' · ' + pagine + ' pagine' : ''));
+  }).catch(function (e) {
+    b.disabled = false; b.textContent = testo;
+    var rete = /non raggiungibile/.test(String(e && e.message));
+    toast(rete ? 'Non riesco a scaricare le librerie per il PDF: serve la connessione.'
+               : 'Non sono riuscito a creare il PDF.');
+  });
+}
+
+el('bGiaPdf').onclick = pdfGia;
 
 })();
 </script>
