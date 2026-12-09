@@ -406,12 +406,13 @@ tr.riga-no td{opacity:.5}
     <a data-sec="and"><span class="num">08</span>Andamento consumi<span class="bg" id="nvAnd">0</span></a>
     <div class="ff-nav-t">Vendite</div>
     <a data-sec="lis"><span class="num">09</span>Listino<span class="bg" id="nvLis">0</span></a>
-    <a data-sec="vend"><span class="num">10</span>Andamento vendite<span class="bg" id="nvVend">0</span></a>
+    <a data-sec="prz"><span class="num">10</span>Prezzi d'acquisto<span class="bg" id="nvPrz">0</span></a>
+    <a data-sec="vend"><span class="num">11</span>Andamento vendite<span class="bg" id="nvVend">0</span></a>
     <div class="ff-nav-t">Acquisti</div>
-    <a data-sec="forn"><span class="num">11</span>Confronto fornitori<span class="bg" id="nvForn">0</span></a>
-    <a data-sec="ord"><span class="num">12</span>Ordine da fare<span class="bg" id="nvOrd">0</span></a>
+    <a data-sec="forn"><span class="num">12</span>Confronto fornitori<span class="bg" id="nvForn">0</span></a>
+    <a data-sec="ord"><span class="num">13</span>Ordine da fare<span class="bg" id="nvOrd">0</span></a>
     <div class="ff-nav-t">Dati</div>
-    <a data-sec="dati"><span class="num">13</span>Archivio e dati</a>
+    <a data-sec="dati"><span class="num">14</span>Archivio e dati</a>
   </nav>
 
   <main class="ff-pane" id="ffPane">
@@ -531,6 +532,7 @@ tr.riga-no td{opacity:.5}
         <div class="f"><label>Articolo</label><select id="mvArt"></select></div>
         <div class="f"><label>Quantità</label><input type="number" id="mvQta" step="any"></div>
         <div class="f"><label>UM</label><input type="text" id="mvUm" readonly style="background:var(--ink-100);color:var(--ink-600)"></div>
+        <div class="f" id="mvPzF"><label>Prezzo d'acquisto <span class="ago">per UM</span></label><input type="text" inputmode="decimal" id="mvPz" placeholder="es. 7,32"></div>
         <div class="f"><label>Riferimento</label><input type="text" id="mvRif" placeholder="cliente, fornitore, nota…"></div>
         <div class="f"><label>&nbsp;</label><button class="b pri" id="bMvAdd">Registra</button></div>
       </div>
@@ -731,6 +733,38 @@ tr.riga-no td{opacity:.5}
   </section>
 
   <!-- ====================== 10 ANDAMENTO VENDITE ====================== -->
+  <!-- ====================== 10 PREZZI D'ACQUISTO ====================== -->
+  <section class="sec" id="sec-prz">
+    <h2 class="sec-h">Prezzi d'acquisto</h2>
+    <p class="sec-d">Ogni carico porta con sé il prezzo pagato: messi in fila, quei prezzi dicono se un articolo è rincarato. Ognuno si confronta con due metri diversi — l'<b>ultimo acquisto</b> e la <b>media di quelli prima</b> — perché un prezzo può essere più alto dell'ultimo e lo stesso più basso della media, e le due cose vogliono dire cose diverse: la prima è un rincaro appena successo, la seconda è un rincaro che dura.</p>
+    <div class="kpis" id="przKpi"></div>
+    <div class="note" id="przNota"></div>
+    <div class="bar">
+      <input type="search" id="qPrz" placeholder="Cerca un articolo…">
+      <label class="ago">La media sugli ultimi
+        <select id="przN">
+          <option value="3">3 acquisti</option>
+          <option value="5" selected>5 acquisti</option>
+          <option value="10">10 acquisti</option>
+          <option value="0">tutti</option>
+        </select></label>
+      <select id="fPrz">
+        <option value="">Tutti gli articoli con uno storico</option>
+        <option value="conf">Solo quelli confrontabili</option>
+        <option value="su">Solo i rincarati</option>
+        <option value="giu">Solo quelli calati</option>
+        <option value="sopra">Solo quelli sopra la media</option>
+      </select>
+      <div class="gap"></div>
+      <button class="b" id="bPrzXls">Scarica in Excel</button>
+    </div>
+    <div class="card"><div class="bd flush"><div class="tw tall" id="przT"></div></div></div>
+    <div class="card"><h3>I rincari e i cali più grossi<span class="hint">rispetto all'acquisto precedente</span></h3>
+      <div class="bd flush"><div class="tw" id="przTop"></div></div></div>
+    <div class="card"><h3>Articoli ancora senza storico<span class="hint">nessun carico con un prezzo</span></h3>
+      <div class="bd flush"><div class="tw" id="przSenza"></div></div></div>
+  </section>
+
   <section class="sec" id="sec-vend">
     <h2 class="sec-h">Andamento delle vendite</h2>
     <p class="sec-d">Quanto rende ogni articolo. Non esiste un registro delle vendite, quindi la quantità venduta è quella <b>uscita dal magazzino</b> fra un inventario e l'altro, valorizzata ai prezzi di listino. Gli articoli compresi nel prezzo del servizio non producono un ricavo a parte: per quelli il conto mostra il costo del materiale che il servizio si assorbe.</p>
@@ -1286,7 +1320,7 @@ function miglioreAcquisto(a) {
 }
 
 /* ------------------------------- navigazione ------------------------------- */
-var SEZ = ['pan', 'gia', 'mov', 'ddt', 'cons', 'az', 'inv', 'and', 'lis', 'vend', 'forn', 'ord', 'dati'];
+var SEZ = ['pan', 'gia', 'mov', 'ddt', 'cons', 'az', 'inv', 'and', 'lis', 'prz', 'vend', 'forn', 'ord', 'dati'];
 var cur = 'pan', sporche = {};
 function vai(k) {
   if (SEZ.indexOf(k) < 0) return;
@@ -1311,6 +1345,7 @@ function disegna(k) {
   else if (k === 'inv') rInv();
   else if (k === 'and') rAnd();
   else if (k === 'lis') rListino();
+  else if (k === 'prz') rPrezzi();
   else if (k === 'vend') rVend();
   else if (k === 'forn') rForn();
   else if (k === 'ord') rOrd();
@@ -1402,6 +1437,18 @@ function rBadge() {
   var senzaV = 0;
   S.listino.forEach(function (l) { if (l.vend === null || l.vend === undefined) senzaV++; });
   el('nvLis').textContent = senzaV;
+  /* nel menu: quanti articoli sono rincarati rispetto all'ultimo acquisto */
+  var rinc = 0, conSto = 0;
+  S.art.forEach(function (a) {
+    var an = przAnalisi(a, przN());
+    if (!an) return;
+    conSto++;
+    if (an.vsPrecPc !== null && an.vsPrecPc > 0.5) rinc++;
+  });
+  if (el('nvPrz')) {
+    el('nvPrz').textContent = nf(rinc || conSto, 0);
+    el('nvPrz').className = 'bg' + (rinc ? ' al' : '');
+  }
   el('nvLis').className = 'bg' + (senzaV ? ' al' : '');
   var tv = totVendite();
   el('nvVend').textContent = tv.daConf ? tv.daConf : tv.nDir;
@@ -1937,6 +1984,10 @@ function aggiornaLuogo() {
   sel.innerHTML = o;
   if (prev && sel.querySelector('[value="' + prev + '"]')) sel.value = prev;
   else if (soloFurg && furgSel) sel.value = furgSel;
+  /* il prezzo si chiede solo quando la merce entra comprata: su una consegna
+     a un furgone o su uno scarico non c'è niente da pagare */
+  var pf = el('mvPzF');
+  if (pf) pf.style.display = (t === 'carico') ? '' : 'none';
   azDalLuogo();
 }
 /* scegliendo un furgone l'azienda è quella del mezzo: la scrivo io, resta cambiabile */
@@ -2308,6 +2359,14 @@ function ddtApplica(id) {
       (d.doc.num ? ' · ' + d.doc.tipo + ' ' + d.doc.num : '');
     var m = aggiungiMov('carico', a.id, r.qta, '', rif, r.desc,
       r.ddtData || d.doc.data || oggi(), ddtAz(d));
+    /* il prezzo della riga resta attaccato al carico: è questo che fa nascere
+       lo storico. Prima finiva solo sul listino, che tiene un prezzo solo e
+       quindi cancellava il precedente a ogni bolla. */
+    if (r.prezzo !== null && r.prezzo !== undefined && r.prezzo > 0) {
+      m.pz = Math.round(r.prezzo * 10000) / 10000;
+      m.forn = d.fornitore || '';
+      if (r.ddtNum) m.ddt = r.ddtNum;
+    }
     r.fatto = true; r.mov = m.id; n++;
     /* la memoria dei codici: dalla prossima bolla l'abbinamento è immediato */
     if (r.cod) {
@@ -2801,6 +2860,33 @@ function xlsGiacenze() {
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Giacenze');
   XLSX.writeFile(wb, 'giacenze_' + oggi() + '.xlsx');
+}
+function xlsPrezzi() {
+  if (senzaXLSX()) return;
+  var n = przN();
+  var aoa = [['ARTICOLO', 'UM', 'ACQUISTI', 'ULTIMO PREZZO', 'DATA ULTIMO', 'FORNITORE',
+              'PREZZO PRECEDENTE', 'VAR. SU ULTIMO %', 'MEDIA PRECEDENTI', 'ACQUISTI NELLA MEDIA',
+              'VAR. SU MEDIA %', 'MINIMO', 'MASSIMO', 'SPESO IN TUTTO']];
+  przFiltrate().forEach(function (x) {
+    aoa.push([x.a.voce, x.a.um, x.n, x.ultimo.pz, x.ultimo.data, x.ultimo.forn || x.ultimo.rif || '',
+      x.prec ? x.prec.pz : null,
+      x.vsPrecPc === null ? null : Math.round(x.vsPrecPc * 10) / 10,
+      x.media === null ? null : Math.round(x.media * 10000) / 10000, x.mediaSu,
+      x.vsMediaPc === null ? null : Math.round(x.vsMediaPc * 10) / 10,
+      x.min, x.max, Math.round(x.speso * 100) / 100]);
+  });
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Prezzi acquisto');
+  /* un foglio con tutti gli acquisti, uno per riga: serve a rifare i conti a mano */
+  var st = [['ARTICOLO', 'DATA', 'FORNITORE', 'DDT', 'QUANTITA', 'UM', 'PREZZO UNITARIO', 'SPESO']];
+  przTutte().forEach(function (x) {
+    x.st.forEach(function (m) {
+      st.push([x.a.voce, m.data, m.forn || m.rif || '', m.ddt || '', m.qta, x.a.um, m.pz,
+        Math.round(m.pz * (+m.qta || 0) * 100) / 100]);
+    });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(st), 'Tutti gli acquisti');
+  XLSX.writeFile(wb, 'prezzi_acquisto_' + oggi() + '.xlsx');
 }
 function xlsForn() {
   if (senzaXLSX()) return;
@@ -3443,6 +3529,208 @@ function rListino() {
     });
     el('lisSenza').innerHTML = h2 + '</tbody></table>';
   }
+}
+
+/* ====================== 10 PREZZI D'ACQUISTO ======================
+   Lo storico nasce dai carichi: ogni carico con un prezzo è un punto nel
+   tempo. Un carico senza prezzo non vale zero — vale "non lo so", e resta
+   fuori: un prezzo inventato sporcherebbe la media e la media è il metro.
+
+   Due confronti, perché rispondono a due domande diverse:
+   · contro l'ULTIMO acquisto — è rincarato adesso?
+   · contro la MEDIA di quelli prima — è rincarato per modo di dire, o
+     davvero? Un prezzo può essere più alto dell'ultimo e insieme più basso
+     della media: vuol dire che l'ultimo era un'occasione, non che costa di
+     più del solito.
+   La media esclude sempre l'ultimo acquisto: mettercelo dentro vorrebbe dire
+   confrontare un numero con se stesso, e lo scostamento uscirebbe più piccolo
+   del vero. ====================================================== */
+
+function przStorico(artId) {
+  return S.mov.filter(function (m) {
+    return m.tipo === 'carico' && m.art === artId &&
+           m.pz !== null && m.pz !== undefined && !isNaN(m.pz) && m.pz > 0;
+  }).sort(function (a, b) {
+    if (a.data === b.data) return (a.seq || 0) - (b.seq || 0);
+    return a.data < b.data ? -1 : 1;
+  });
+}
+function przN() {
+  var v = el('przN') ? parseInt(el('przN').value, 10) : 5;
+  return isNaN(v) ? 5 : v;          /* 0 = tutti */
+}
+function przAnalisi(a, n) {
+  var st = przStorico(a.id);
+  if (!st.length) return null;
+  var ultimo = st[st.length - 1], prima = st.slice(0, -1);
+  var base = (n && n > 0) ? prima.slice(-n) : prima;
+  var media = base.length
+    ? base.reduce(function (s, m) { return s + m.pz; }, 0) / base.length : null;
+  var prec = prima.length ? prima[prima.length - 1] : null;
+  var pz = st.map(function (m) { return m.pz; });
+  return {
+    a: a, st: st, n: st.length, ultimo: ultimo, prec: prec,
+    vsPrec:   prec ? ultimo.pz - prec.pz : null,
+    vsPrecPc: prec && prec.pz ? (ultimo.pz - prec.pz) / prec.pz * 100 : null,
+    media: media, mediaSu: base.length,
+    vsMedia:   media !== null ? ultimo.pz - media : null,
+    vsMediaPc: media ? (ultimo.pz - media) / media * 100 : null,
+    min: Math.min.apply(null, pz), max: Math.max.apply(null, pz),
+    speso: st.reduce(function (s, m) { return s + m.pz * (+m.qta || 0); }, 0)
+  };
+}
+/* il verdetto, scritto: il colore da solo non dice niente a chi non lo vede */
+function przVerso(pc, quando) {
+  if (pc === null || pc === undefined || isNaN(pc))
+    return '<span class="ago">' + (quando || 'niente con cui confrontarlo') + '</span>';
+  if (Math.abs(pc) < 0.5)
+    return '<span class="p no">uguale</span>';
+  var su = pc > 0;
+  return '<span class="p ' + (su ? 'sotto' : 'ok') + '">' + (su ? '▲ più caro' : '▼ più economico') +
+         ' ' + nf(Math.abs(pc), 1) + '%</span>';
+}
+/* la riga dei prezzi nel tempo, piccola come le altre sparkline dell'app */
+function przSpark(an, w, h) {
+  w = w || 86; h = h || 24;
+  if (an.n < 2) return '<span class="ago">—</span>';
+  var t0 = tms(an.st[0].data), t1 = tms(an.ultimo.data);
+  if (t1 <= t0) t1 = t0 + 1;
+  var mn = an.min, mx = an.max; if (mx === mn) mx = mn + 1;
+  var X = function (m) { return 1 + (tms(m.data) - t0) / (t1 - t0) * (w - 2); };
+  var Y = function (v) { return h - 3 - ((v - mn) / (mx - mn)) * (h - 6); };
+  var d = an.st.map(function (m, k) {
+    return (k ? 'L' : 'M') + X(m).toFixed(1) + ' ' + Y(m.pz).toFixed(1); }).join(' ');
+  var su = an.vsPrecPc !== null && an.vsPrecPc > 0.5;
+  return '<svg class="spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' +
+    '<path d="' + d + '"/><circle class="' + (su ? 'low' : '') + '" cx="' + X(an.ultimo).toFixed(1) +
+    '" cy="' + Y(an.ultimo.pz).toFixed(1) + '" r="2.4"/></svg>';
+}
+
+var przAperto = null;
+function przTutte() {
+  var n = przN();
+  return S.art.map(function (a) { return przAnalisi(a, n); })
+              .filter(function (x) { return x; });
+}
+function przFiltrate() {
+  var q = norm((el('qPrz') || {}).value || ''), f = (el('fPrz') || {}).value || '';
+  return przTutte().filter(function (x) {
+    if (q && norm(x.a.voce).indexOf(q) < 0) return false;
+    if (f === 'conf'  && x.n < 2) return false;
+    if (f === 'su'    && !(x.vsPrecPc !== null && x.vsPrecPc > 0.5)) return false;
+    if (f === 'giu'   && !(x.vsPrecPc !== null && x.vsPrecPc < -0.5)) return false;
+    if (f === 'sopra' && !(x.vsMediaPc !== null && x.vsMediaPc > 0.5)) return false;
+    return true;
+  }).sort(function (x, y) {
+    var vx = x.vsPrecPc === null ? -1e9 : x.vsPrecPc, vy = y.vsPrecPc === null ? -1e9 : y.vsPrecPc;
+    return vy - vx;                 /* i rincari in cima: è lì che si guarda */
+  });
+}
+
+function rPrezzi() {
+  var n = przN(), tutte = przTutte();
+  var conf = tutte.filter(function (x) { return x.n >= 2; });
+  var su   = conf.filter(function (x) { return x.vsPrecPc > 0.5; });
+  var giu  = conf.filter(function (x) { return x.vsPrecPc < -0.5; });
+  var sopra = conf.filter(function (x) { return x.vsMediaPc !== null && x.vsMediaPc > 0.5; });
+  var speso = tutte.reduce(function (s, x) { return s + x.speso; }, 0);
+  var senza = S.art.length - tutte.length;
+
+  el('przKpi').innerHTML = [
+    kpi('Articoli con uno storico', nf(tutte.length, 0), senza + ' ancora senza', ''),
+    kpi('Confrontabili', nf(conf.length, 0), 'almeno due acquisti a prezzo', ''),
+    kpi('Rincarati', nf(su.length, 0), "sull'ultimo acquisto", su.length ? 'am' : ''),
+    kpi('Più economici', nf(giu.length, 0), "sull'ultimo acquisto", 'em'),
+    kpi('Sopra la loro media', nf(sopra.length, 0), n ? 'media sugli ultimi ' + n : 'media su tutti', sopra.length ? 'am' : ''),
+    kpi('Speso in acquisti', eur(speso), 'quello che risulta dai carichi con prezzo', 'bl')
+  ].join('');
+
+  el('przNota').innerHTML = '<b>Come si legge.</b> «Rispetto all\'ultimo» confronta il prezzo ' +
+    'dell\'ultimo carico con quello del carico prima: è il rincaro appena successo. «Rispetto alla media» ' +
+    'lo confronta con la media dei carichi precedenti — ' + (n ? 'gli ultimi ' + n : 'tutti') +
+    ', l\'ultimo escluso, perché un numero non si confronta con se stesso: è il rincaro che dura. ' +
+    'Un articolo comprato una volta sola non si confronta con niente, e lo dice invece di mostrare uno zero. ' +
+    'Un carico registrato senza prezzo resta fuori da tutti i conti di questa pagina.';
+
+  var l = przFiltrate();
+  var h = '<table class="t"><thead><tr><th>Articolo</th><th class="c">Acquisti</th>' +
+    '<th class="n">Ultimo prezzo</th><th>Rispetto all\'ultimo</th><th>Rispetto alla media</th>' +
+    '<th class="c">Nel tempo</th><th class="n">Minimo · massimo</th></tr></thead><tbody>';
+  if (!l.length) h += '<tr><td colspan="7" class="ago" style="padding:18px">Nessun articolo da mostrare con questi filtri.</td></tr>';
+  l.forEach(function (x) {
+    var ap = przAperto === x.a.id;
+    h += '<tr class="przr' + (ap ? ' on' : '') + '" data-a="' + esc(x.a.id) + '" style="cursor:pointer">' +
+      '<td><b>' + esc(x.a.voce) + '</b><div class="ago">' + esc(x.a.um) +
+        (x.ultimo.forn ? ' · ultimo da ' + esc(x.ultimo.forn) : '') + '</div></td>' +
+      '<td class="c">' + x.n + '</td>' +
+      '<td class="n">' + eurU(x.ultimo.pz) + '<div class="ago">' + dataIt(x.ultimo.data) + '</div></td>' +
+      '<td>' + przVerso(x.vsPrecPc, x.n < 2 ? 'primo acquisto' : null) +
+        (x.vsPrec !== null && Math.abs(x.vsPrecPc) >= 0.5
+          ? '<div class="ago">' + (x.vsPrec > 0 ? '+' : '−') + eurU(Math.abs(x.vsPrec)) +
+            ' su ' + eurU(x.prec.pz) + '</div>' : '') + '</td>' +
+      '<td>' + przVerso(x.vsMediaPc, x.n < 2 ? 'serve più di un acquisto' : null) +
+        (x.media !== null
+          ? '<div class="ago">media ' + eurU(x.media) + ' su ' + x.mediaSu +
+            (x.mediaSu === 1 ? ' acquisto' : ' acquisti') + '</div>' : '') + '</td>' +
+      '<td class="c">' + przSpark(x) + '</td>' +
+      '<td class="n">' + eurU(x.min) + ' · ' + eurU(x.max) + '</td></tr>';
+    if (ap) {
+      h += '<tr><td colspan="7" style="background:var(--ink-50);padding:0">' +
+        '<table class="t" style="margin:0"><thead><tr><th>Data</th><th>Fornitore</th>' +
+        '<th class="n">Quantità</th><th class="n">Prezzo unitario</th><th>Variazione</th>' +
+        '<th class="n">Speso</th></tr></thead><tbody>';
+      x.st.slice().reverse().forEach(function (m, k, arr) {
+        var pre = arr[k + 1];
+        var pc = pre && pre.pz ? (m.pz - pre.pz) / pre.pz * 100 : null;
+        h += '<tr><td class="u">' + dataIt(m.data) + '</td>' +
+          '<td>' + esc(m.forn || m.rif || '—') + (m.ddt ? ' <span class="ago">DDT ' + esc(m.ddt) + '</span>' : '') + '</td>' +
+          '<td class="n">' + qtaTxt(m.qta, x.a.um) + '</td>' +
+          '<td class="n"><b>' + eurU(m.pz) + '</b></td>' +
+          '<td>' + (pc === null ? '<span class="ago">primo acquisto</span>' : przVerso(pc)) + '</td>' +
+          '<td class="n">' + eur(m.pz * (+m.qta || 0)) + '</td></tr>';
+      });
+      h += '</tbody></table></td></tr>';
+    }
+  });
+  h += '</tbody></table>';
+  el('przT').innerHTML = h;
+
+  /* la classifica: solo chi ha davvero due prezzi da confrontare */
+  var ord = conf.filter(function (x) { return Math.abs(x.vsPrecPc) >= 0.5; })
+                .sort(function (x, y) { return y.vsPrecPc - x.vsPrecPc; });
+  var cima = ord.filter(function (x) { return x.vsPrecPc > 0; }).slice(0, 10);
+  var fondo = ord.filter(function (x) { return x.vsPrecPc < 0; }).slice(-10).reverse();
+  var riga = function (x) {
+    return '<tr><td><b>' + esc(x.a.voce) + '</b></td>' +
+      '<td>' + przVerso(x.vsPrecPc) + '</td>' +
+      '<td class="n">' + eurU(x.prec.pz) + ' → <b>' + eurU(x.ultimo.pz) + '</b></td>' +
+      '<td class="u ago">' + dataIt(x.ultimo.data) + '</td></tr>';
+  };
+  el('przTop').innerHTML = !ord.length
+    ? '<div class="ago" style="padding:18px">Non c\'è ancora nessun articolo con due acquisti da confrontare.</div>'
+    : '<table class="t"><tbody>' +
+      (cima.length ? '<tr><td colspan="4" style="background:var(--am-50);font-weight:600">Rincarati</td></tr>' +
+        cima.map(riga).join('') : '') +
+      (fondo.length ? '<tr><td colspan="4" style="background:var(--em-50);font-weight:600">Calati</td></tr>' +
+        fondo.map(riga).join('') : '') + '</tbody></table>';
+
+  /* quelli che non hanno ancora uno storico: dire quanti sono, e perché */
+  var sz = S.art.filter(function (a) { return !przStorico(a.id).length; });
+  el('przSenza').innerHTML = !sz.length
+    ? '<div class="ago" style="padding:18px">Tutti gli articoli hanno almeno un acquisto con il prezzo.</div>'
+    : '<div class="note" style="margin:12px">Di questi ' + sz.length + ' articoli non si può ancora dire niente: ' +
+      'nessun carico con un prezzo. Si riempiono da soli caricando le bolle dei fornitori in ' +
+      '<a href="#ddt" data-vai="ddt">DDT e carichi</a> — il prezzo di ogni riga finisce nel carico — ' +
+      'oppure registrando il carico a mano con il suo prezzo.</div>' +
+      '<table class="t"><thead><tr><th>Articolo</th><th class="c">UM</th>' +
+      '<th class="n">Prezzo a listino</th></tr></thead><tbody>' +
+      sz.map(function (a) {
+        var li = rigaListino(a);
+        return '<tr><td>' + esc(a.voce) + '</td><td class="c">' + esc(a.um) + '</td>' +
+          '<td class="n">' + (li && li.acq !== null && li.acq !== undefined
+            ? eurU(li.acq) + '<div class="ago">dal listino, senza data</div>'
+            : '<span class="ago">—</span>') + '</td></tr>';
+      }).join('') + '</tbody></table>';
 }
 
 /* ========================= 07 ANDAMENTO VENDITE ========================= */
@@ -4301,6 +4589,13 @@ document.addEventListener('click', function (ev) {
   }
   var vai2 = t.getAttribute('data-vai');
   if (vai2) { ev.preventDefault(); vai(vai2); return; }
+  /* una riga dei prezzi si apre e mostra tutti i suoi acquisti */
+  var pr = t.closest ? t.closest('.przr') : null;
+  if (pr) {
+    var pid = pr.getAttribute('data-a');
+    przAperto = (przAperto === pid) ? null : pid;
+    rPrezzi(); return;
+  }
   var fc = t.closest ? t.closest('[data-furg]') : null;
   if (fc) {
     var fid = fc.getAttribute('data-furg');
@@ -4381,6 +4676,10 @@ el('qForn').addEventListener('input', function () { cerca(rForn); });
 el('qLis').addEventListener('input', function () { cerca(rListino); });
 el('qVend').addEventListener('input', function () { cerca(rVend); });
 el('bLisXls').onclick = xlsListino;
+el('qPrz').addEventListener('input', function () { cerca(rPrezzi); });
+el('fPrz').onchange = rPrezzi;
+el('przN').onchange = rPrezzi;
+el('bPrzXls').onclick = xlsPrezzi;
 el('bVendXls').onclick = xlsVendite;
 el('bAddLis').onclick = function () {
   var v = prompt('Nome del prodotto da aggiungere a listino:');
@@ -4419,10 +4718,22 @@ el('bMvAdd').onclick = function () {
   /* un carico o uno scarico senza azienda resterebbe fuori dal conto: meglio dirlo subito */
   if (contaAz({tipo: tipo}) && !el('mvAz').value && !luogo)
     return err('Di\' per quale azienda è questo movimento: senza, resta fuori dal conto fra le aziende.');
+  /* Senza prezzo un carico non lascia traccia nello storico, e lo storico è
+     l'unica cosa che poi dice se un articolo è rincarato. Quindi al carico il
+     prezzo si chiede, e si chiede adesso: dopo non si sa più. */
+  var pz = null;
+  if (tipo === 'carico') {
+    var grezzo = String((el('mvPz') || {}).value || '').replace(',', '.').trim();
+    pz = grezzo === '' ? null : parseFloat(grezzo);
+    if (pz === null || isNaN(pz) || pz <= 0)
+      return err('Metti il prezzo d\'acquisto per ' + esc(a.um) + ': senza, questo carico ' +
+                 'resta fuori dallo storico dei prezzi e l\'articolo non si può più confrontare.');
+  }
   var mNuovo = aggiungiMov(tipo, aid, q, luogo, el('mvRif').value, '', el('mvData').value || oggi(),
     el('mvAz').value, tecNorm(el('mvTec').value));
   if (el('mvAz').value) mNuovo.azMano = 1;
-  el('mvQta').value = ''; el('mvRif').value = '';
+  if (pz !== null) { mNuovo.pz = Math.round(pz * 10000) / 10000; mNuovo.forn = (el('mvRif').value || '').trim(); }
+  el('mvQta').value = ''; el('mvRif').value = ''; if (el('mvPz')) el('mvPz').value = '';
   persist();
   var ng = giac(a), nb = luogo ? giacFurg(a, luogo) : null;
   el('mvEsito').innerHTML = '<b>' + esc(a.voce) + '</b> · ' + esc(tipo) +
@@ -6296,6 +6607,14 @@ function pdfGia() {
 }
 
 el('bGiaPdf').onclick = pdfGia;
+
+/* un appiglio per le prove e per i controlli, come in FluentImposte: da fuori
+   non si tocca niente, si legge e si naviga */
+window.FFMAG = {
+  stato: function () { return S; },
+  vai: vai, disegna: disegna, el: el,
+  art: art, przStorico: przStorico, przAnalisi: przAnalisi, przTutte: przTutte, przN: przN
+};
 
 })();
 </script>
