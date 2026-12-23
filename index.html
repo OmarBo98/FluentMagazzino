@@ -1542,6 +1542,11 @@ input.ed.pbad{border-color:var(--am-600);background:var(--am-50)}
 .map-n{font-size:12px;color:var(--ink-600);line-height:1.45;display:block;padding-top:7px}
 .map-n a{color:var(--em-700);text-decoration:underline;cursor:pointer}
 .rowform.tuttoaz{align-items:flex-start}
+/* le due tabelle del contenuto: la riga di gruppo tiene insieme il blocco */
+#consDett tr.gr td{background:var(--ink-50);border-top:1px solid var(--ink-200)}
+#consDett tr.gr td.voce{padding-left:10px}
+#consDett input.qta{font-family:var(--mono);font-size:12px}
+#consDett .um{font-size:11px;color:var(--ink-400);margin-left:5px}
 .rowform.rcons{grid-template-columns:repeat(8,1fr)}
 tr.spento{opacity:.45}
 tr.spento .voce{text-decoration:line-through}
@@ -1712,7 +1717,7 @@ tr.riga-no td{opacity:.5}
     <a data-sec="gia"><span class="num">02</span>Giacenze<span class="bg" id="nvGia">0</span></a>
     <a data-sec="mov"><span class="num">03</span>Movimenti e furgoni<span class="bg" id="nvMov">0</span></a>
     <a data-sec="ddt"><span class="num">04</span>DDT e carichi<span class="bg" id="nvDdt">0</span></a>
-    <a data-sec="cons"><span class="num">05</span>Consumi settimanali<span class="bg" id="nvCons">0</span></a>
+    <a data-sec="cons"><span class="num">05</span>Caricamento consumi periodici<span class="bg" id="nvCons">0</span></a>
     <a data-sec="az"><span class="num">06</span>Conto fra le aziende<span class="bg" id="nvAz">0</span></a>
     <a data-sec="inv"><span class="num">07</span>Inventari<span class="bg" id="nvInv">0</span></a>
     <a data-sec="and"><span class="num">08</span>Andamento consumi<span class="bg" id="nvAnd">0</span></a>
@@ -1881,12 +1886,12 @@ tr.riga-no td{opacity:.5}
 
   <!-- ====================== 05 CONSUMI SETTIMANALI ====================== -->
   <section class="sec" id="sec-cons">
-    <h2 class="sec-h">Consumi settimanali</h2>
+    <h2 class="sec-h">Caricamento consumi periodici</h2>
     <p class="sec-d">Il furgone dice da dove esce la merce, non per chi viene usata: i mezzi NSA fanno servizi anche per Sanitech e viceversa. Per chi è stato il consumo lo sa solo l'elenco che carichi tu. Qui lo leggo — azienda per azienda e tecnico per tecnico — ti faccio vedere cosa ho capito, e registro gli scarichi solo quando dici di sì.</p>
 
     <div id="consSosp" style="display:none"><div id="consSospB"></div></div>
 
-    <div class="card"><h3>Carica l'elenco della settimana<span class="hint">Excel o CSV; le colonne le riconosco dai nomi</span></h3>
+    <div class="card"><h3>Carica l'elenco del periodo<span class="hint">Excel o CSV; le colonne le riconosco dai nomi</span></h3>
       <div class="bd">
         <div class="drop" id="dropCons">
           <b>Trascina qui il foglio dei consumi</b><br>
@@ -1916,6 +1921,18 @@ tr.riga-no td{opacity:.5}
 
     <div class="card"><h3>Elenchi già caricati<span class="hint">togliendone uno spariscono anche gli scarichi che ha registrato</span></h3>
       <div class="bd flush"><div class="tw" id="consStoria"></div></div></div>
+
+    <div class="card" id="consDett" style="display:none">
+      <h3>Che cosa dicono i file<span class="hint">le quantità sono modificabili: correggendo qui si corregge anche lo scarico</span></h3>
+      <div class="bd">
+        <p style="margin:0;font-size:12.5px;color:var(--ink-600)">Lo stesso contenuto letto in due modi:
+          <b>per articolo</b> per vedere quanto se n'è andato di ciascuna cosa, <b>per tecnico</b>
+          per vedere chi l'ha consumato. Se una quantità è sbagliata nel file di partenza,
+          si corregge qui una riga per volta.</p>
+      </div>
+      <div class="bd flush"><div class="tw tall" id="consPerArt"></div></div>
+      <div class="bd flush" style="border-top:1px solid var(--ink-200)"><div class="tw tall" id="consPerTec"></div></div>
+    </div>
   </section>
 
   <!-- ====================== 06 CONTO FRA LE AZIENDE ====================== -->
@@ -5890,6 +5907,12 @@ document.addEventListener('change', function (ev) {
     if (rr) { rr.art = t.value; rr.fonte = t.value ? 'a mano' : ''; rr.sim = t.value ? 1 : 0; rr.ok = !!t.value; }
     rCons(); return;
   }
+  var cq = t.getAttribute('data-cqta');
+  if (cq !== null && cq !== undefined) {
+    var pz = cq.split('|');
+    if (!consQta(pz[0], Number(pz[1]), t.value)) { rConsDett(); toast('Quantit\u00e0 non valida', true); }
+    return;
+  }
   if (t.id === 'consTuttoAz' && pendCons) {
     /* se tutte ce l'hanno già, scegliere qui vuol dire riscriverle tutte:
        non c'è altro da fare con quella scelta */
@@ -6755,6 +6778,111 @@ function consRegistra() {
   el('consEsito').innerHTML = '<b>' + plur(n, 'riga registrata', 'righe registrate') + '</b> da ' + esc(doc.nome) + '.';
 }
 
+/* ---------- che cosa dicono i file, dopo averli registrati ----------
+   Fino a ieri degli elenchi caricati restava solo il nome e il conto delle
+   righe: che cosa ci fosse dentro non si vedeva piu' da nessuna parte. E le
+   quantita' che il gestionale scrive sbagliate — capita spesso — non si
+   potevano correggere senza buttare via l'elenco intero e rifarlo.
+
+   Due tabelle, stesso contenuto letto in due modi: **per articolo** dice
+   quanto se n'e' andato di ciascuna cosa, **per tecnico** dice chi l'ha
+   consumato. La quantita' si corregge riga per riga, e la correzione
+   scende fino allo scarico di magazzino, perche' ogni riga si porta dietro
+   l'id del movimento che ha generato (`r.mov`). */
+function consRighePiatte() {
+  var out = [];
+  S.cons.forEach(function (d) {
+    (d.righe || []).forEach(function (r, j) {
+      out.push({doc: d.id, j: j, r: r, file: d.nome, data: r.data || d.data});
+    });
+  });
+  return out;
+}
+/* la cella della quantita': un campo, con accanto l'unita' */
+function consQtaCella(x) {
+  var a = art(x.r.art);
+  return '<td class="n"><input class="ed qta" data-cqta="' + esc(x.doc) + '|' + x.j + '" ' +
+    'value="' + nf(x.r.qta, 2) + '" inputmode="decimal" style="width:74px;text-align:right">' +
+    '<span class="um">' + esc(x.r.um || (a ? a.um : '')) + '</span></td>';
+}
+function consGruppi(chiave, etichetta) {
+  var g = {};
+  consRighePiatte().forEach(function (x) {
+    var k = chiave(x) || '\u2014';
+    (g[k] || (g[k] = {tot: 0, righe: []}));
+    g[k].tot += Number(x.r.qta) || 0;
+    g[k].righe.push(x);
+  });
+  return Object.keys(g).sort(function (a, b) { return g[b].tot - g[a].tot; })
+    .map(function (k) { return {nome: k, tot: g[k].tot, righe: g[k].righe}; });
+}
+function consTabella(host, titolo, chiave, colonna) {
+  var gr = consGruppi(chiave);
+  if (!gr.length) { el(host).innerHTML = ''; return; }
+  var h = '<table class="t"><thead><tr><th>' + esc(colonna) + '</th><th>Quando</th>' +
+    '<th>' + (colonna === 'Articolo' ? 'Tecnico' : 'Articolo') + '</th>' +
+    '<th>Azienda</th><th class="n">Quantit\u00e0</th><th>File</th></tr></thead><tbody>';
+  gr.forEach(function (G) {
+    h += '<tr class="gr"><td class="voce"><b>' + esc(G.nome) + '</b></td><td colspan="3" class="dim">' +
+      plur(G.righe.length, 'riga', 'righe') + '</td>' +
+      '<td class="n mono"><b>' + nf(G.tot, 2) + '</b></td><td></td></tr>';
+    G.righe.slice().sort(function (a, b) { return String(a.data).localeCompare(String(b.data)); })
+      .forEach(function (x) {
+        var a2 = art(x.r.art);
+        h += '<tr><td></td><td class="mono dim">' + dataIt(x.data) + '</td>' +
+          '<td class="dim">' + esc(colonna === 'Articolo' ? (x.r.tec || '\u2014')
+                                                          : (a2 ? a2.voce : x.r.desc)) + '</td>' +
+          '<td class="dim">' + esc(azBreve(x.r.az) || '\u2014') + '</td>' +
+          consQtaCella(x) +
+          '<td class="dim">' + esc(x.file) + '</td></tr>';
+      });
+  });
+  el(host).innerHTML = h + '</tbody></table>';
+}
+document.addEventListener('keydown', function (ev) {
+  if (ev.key !== 'Enter') return;
+  var t = ev.target;
+  if (!t || !t.getAttribute || t.getAttribute('data-cqta') === null) return;
+  ev.preventDefault(); t.blur();
+});
+
+function rConsDett() {
+  var c = el('consDett'); if (!c) return;
+  if (!S.cons.length || !consRighePiatte().length) { c.style.display = 'none'; return; }
+  c.style.display = '';
+  consTabella('consPerArt', 'Per articolo',
+    /* il nome dell'articolo a magazzino e' `voce`; `desc` e' come l'ha
+       scritto il gestionale nel file, che spesso e' un'altra cosa */
+    function (x) { var a = art(x.r.art); return a ? a.voce : (x.r.desc || '\u2014'); }, 'Articolo');
+  consTabella('consPerTec', 'Per tecnico',
+    function (x) { return x.r.tec; }, 'Tecnico');
+}
+
+/* La quantita' corretta a mano scende fino al movimento: la riga
+   dell'elenco e lo scarico di magazzino devono dire la stessa cosa, se no
+   la giacenza racconta una storia e l'elenco un'altra. */
+function consQta(doc, j, valore) {
+  var d = S.cons.filter(function (x) { return x.id === doc; })[0];
+  if (!d) return false;
+  var r = d.righe[j]; if (!r) return false;
+  var q = parseQta(String(valore)).n;
+  if (q === null || !(q >= 0)) return false;
+  q = Math.round(q * 100) / 100;
+  if (q === r.qta) return false;
+  r.qta = q;
+  r.qtaMano = 1;
+  if (r.mov) {
+    var m = S.mov.filter(function (x) { return x.id === r.mov; })[0];
+    if (m) m.qta = q;
+  }
+  tocca(); persist(); aggiorna();
+  /* `aggiorna()` ridisegna la sezione aperta; queste due tabelle vanno
+     rifatte comunque, perche' i totali e l'ordine dei gruppi cambiano con
+     la riga appena corretta */
+  rConsDett();
+  return true;
+}
+
 function consElimina(id) {
   var d = null;
   S.cons.forEach(function (x) { if (x.id === id) d = x; });
@@ -6925,6 +7053,7 @@ function rCons() {
     hs += '</tbody></table>';
   }
   el('consStoria').innerHTML = hs;
+  rConsDett();
 
   /* --- gli scarichi che si portano dietro la vecchia deduzione dal furgone --- */
   var sos = azSospetti();
@@ -7112,7 +7241,7 @@ function rAzUna(z) {
   var tk = Object.keys(tc2).sort(function (x, y) { return tc2[y].eur - tc2[x].eur; });
   el('azTecAB').innerHTML = !tk.length
     ? '<div class="vuoto">Nessun consumo attribuito a ' + esc(z) + ' nel periodo scelto. ' +
-      'I consumi arrivano dagli elenchi in <a href="#cons" data-vai="cons">Consumi settimanali</a>.</div>'
+      'I consumi arrivano dagli elenchi in <a href="#cons" data-vai="cons">Caricamento consumi periodici</a>.</div>'
     : '<table class="t"><thead><tr><th>Tecnico</th><th>La sua squadra</th><th class="n">Righe</th>' +
       '<th class="n">Consumato</th></tr></thead><tbody>' +
       tk.map(function (k) {
@@ -7280,7 +7409,7 @@ el('bAzXls').onclick = function () {
   if (azChi && azElenco().indexOf(azChi) >= 0) azEsportaUna(azChi); else azEsporta();
 };
 
-/* --- i comandi dei consumi settimanali --- */
+/* --- i comandi del caricamento consumi periodici --- */
 el('dropCons').onclick = function () { chiediFile('.xlsx,.xls,.csv', leggiConsumi); };
 ['dragenter', 'dragover'].forEach(function (e) {
   el('dropCons').addEventListener(e, function (ev) { ev.preventDefault(); this.className = 'drop hov'; });
@@ -7668,7 +7797,8 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   miglioreAcquisto: miglioreAcquisto,
   giacFurg: giacFurg, suiFurgoni: suiFurgoni, giacFurgTutte: giacFurgTutte,
   aggiungiMov: aggiungiMov, effMag: effMag, leggiDdt: leggiDdt, abbinaRiga: abbinaRiga,
-  leggiConsumi: leggiConsumi, rCons: rCons,
+  leggiConsumi: leggiConsumi, rCons: rCons, consQta: consQta, rConsDett: rConsDett,
+  consRighePiatte: consRighePiatte,
   effFurg: effFurg, dotRiga: dotRiga, dotPiano: dotPiano, rDot: rDot,
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
