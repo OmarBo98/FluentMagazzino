@@ -1537,6 +1537,11 @@ input.ed.pbad{border-color:var(--am-600);background:var(--am-50)}
 .rowform{display:grid;grid-template-columns:104px 1.2fr 1.1fr 1.05fr 1.3fr .9fr 74px 54px .95fr auto;gap:7px;align-items:end}
 .rowform.r7{grid-template-columns:118px 1.6fr 118px 90px 70px 1.1fr auto}
 .rowform.rdot{grid-template-columns:1.4fr 112px 1.35fr 1.7fr 1.15fr 1.1fr}
+.map-tit{font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;
+  color:var(--ink-500);margin:0 0 7px}
+.map-n{font-size:12px;color:var(--ink-600);line-height:1.45;display:block;padding-top:7px}
+.map-n a{color:var(--em-700);text-decoration:underline;cursor:pointer}
+.rowform.tuttoaz{align-items:flex-start}
 .rowform.rcons{grid-template-columns:repeat(8,1fr)}
 tr.spento{opacity:.45}
 tr.spento .voce{text-decoration:line-through}
@@ -5885,6 +5890,13 @@ document.addEventListener('change', function (ev) {
     if (rr) { rr.art = t.value; rr.fonte = t.value ? 'a mano' : ''; rr.sim = t.value ? 1 : 0; rr.ok = !!t.value; }
     rCons(); return;
   }
+  if (t.id === 'consTuttoAz' && pendCons) {
+    /* se tutte ce l'hanno già, scegliere qui vuol dire riscriverle tutte:
+       non c'è altro da fare con quella scelta */
+    var tutte = pendCons.righe.every(function (r) { return r.az; });
+    pendCons.righe.forEach(function (r) { if (tutte || !r.az) r.az = t.value; });
+    rCons(); return;
+  }
   var cz2 = t.getAttribute('data-consaz');
   if (cz2 !== null && cz2 !== undefined && pendCons) {
     var r2 = pendCons.righe[Number(cz2)];
@@ -6782,6 +6794,19 @@ function consSelArt(r, i) {
   return h + '</select>';
 }
 
+/* «mettila anche sulle altre»: sovrascrive pure le righe che l'azienda
+   l'avevano già dal file */
+document.addEventListener('click', function (ev) {
+  var a = ev.target.closest && ev.target.closest('#consAzTutte');
+  if (!a) return;
+  ev.preventDefault();
+  var sel = el('consTuttoAz');
+  if (!sel || !sel.value) { toast('Scegli prima l\u2019azienda'); return; }
+  if (!pendCons) return;
+  pendCons.righe.forEach(function (r) { r.az = sel.value; });
+  rCons();
+});
+
 function rCons() {
   /* --- il foglio appena letto --- */
   if (!pendCons) {
@@ -6803,13 +6828,39 @@ function rCons() {
       });
       return o;
     };
-    var hm = '<div class="rowform rcons">';
+    /* Queste tendine scelgono DA QUALE COLONNA del foglio leggere una
+       cosa, non il suo valore. Senza dirlo, «Azienda» sembra la domanda
+       «di quale azienda è questo file?» e le opzioni — che sono i nomi
+       delle colonne — paiono riferimenti a caso. */
+    var hm = '<div class="map-tit">Da quale colonna del foglio prendo…</div>' +
+             '<div class="rowform rcons">';
     CONS_COL.forEach(function (cc) {
       hm += '<div class="f"><label>' + esc(cc[2]) + '</label><select data-conscol="' + cc[0] + '">' +
         opt(p.col[cc[0]]) + '</select></div>';
     });
     hm += '<div class="f"><label>Settimana del</label><input type="date" id="consData" value="' + esc(p.data) + '"></div>';
     hm += '</div>';
+
+    /* E qui la domanda vera, che prima non si poteva rispondere: quando il
+       foglio l'azienda non ce l'ha scritta dentro, la si dice una volta
+       per tutto il file invece che riga per riga. */
+    var manca = p.righe.filter(function (r) { return !r.az; }).length;
+    var conAz = p.righe.length - manca;
+    hm += '<div class="map-tit" style="margin-top:14px">Oppure dimmelo tu</div>' +
+      '<div class="rowform rcons tuttoaz">' +
+      '<div class="f" style="min-width:230px"><label>Tutto il foglio è di</label>' +
+      '<select id="consTuttoAz">' + azOpt('', '\u2014 scegli l\u2019azienda \u2014') + '</select></div>' +
+      '<div class="f"><label>&nbsp;</label><span class="map-n">' +
+        (manca === 0
+          ? 'Tutte le righe hanno gi\u00e0 un\u2019azienda: scegliendola qui le riscrivi tutte.'
+          : (conAz === 0
+            ? 'Nessuna riga ce l\u2019ha: la metto su tutte e ' + p.righe.length + '.'
+            : (manca === 1 ? 'Una riga su ' + p.righe.length + ' non ce l\u2019ha'
+                           : manca + ' righe su ' + p.righe.length + ' non ce l\u2019hanno') +
+              ': la metto solo a ' + (manca === 1 ? 'quella' : 'quelle') + '. ' +
+              '<a href="#" id="consAzTutte">Mettila anche ' +
+              (conAz === 1 ? 'sull\u2019altra' : 'sulle altre ' + conAz) + '</a>')) +
+      '</span></div></div>';
     el('consMap').innerHTML = hm;
 
     var ha = {};
@@ -7617,6 +7668,7 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   miglioreAcquisto: miglioreAcquisto,
   giacFurg: giacFurg, suiFurgoni: suiFurgoni, giacFurgTutte: giacFurgTutte,
   aggiungiMov: aggiungiMov, effMag: effMag, leggiDdt: leggiDdt, abbinaRiga: abbinaRiga,
+  leggiConsumi: leggiConsumi, rCons: rCons,
   effFurg: effFurg, dotRiga: dotRiga, dotPiano: dotPiano, rDot: rDot,
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
