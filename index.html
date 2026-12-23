@@ -1547,6 +1547,14 @@ input.ed.pbad{border-color:var(--am-600);background:var(--am-50)}
 #consDett tr.gr td.voce{padding-left:10px}
 #consDett input.qta{font-family:var(--mono);font-size:12px}
 #consDett .um{font-size:11px;color:var(--ink-400);margin-left:5px}
+#consPerArt tr.apri{cursor:pointer}
+#consPerArt tr.apri:hover td{background:var(--ink-50)}
+#consPerArt tr.apri.su td{background:var(--ink-50);border-top:1px solid var(--ink-200)}
+#consPerArt tr.apri.su td.voce{font-weight:600}
+#consPerArt .cvr{color:var(--ink-400);font-size:10px}
+#consPerArt tr.det>td{padding:0 0 10px 20px;background:var(--ink-50)}
+#consPerArt table.mini{margin:0;font-size:12px;background:var(--card)}
+#consPerArt table.mini th{font-size:11px}
 .rowform.rcons{grid-template-columns:repeat(8,1fr)}
 tr.spento{opacity:.45}
 tr.spento .voce{text-decoration:line-through}
@@ -1926,9 +1934,9 @@ tr.riga-no td{opacity:.5}
       <h3>Che cosa dicono i file<span class="hint">le quantità sono modificabili: correggendo qui si corregge anche lo scarico</span></h3>
       <div class="bd">
         <p style="margin:0;font-size:12.5px;color:var(--ink-600)">Lo stesso contenuto letto in due modi.
-          <b>Per articolo</b>: una riga per articolo, quanto se n'è andato in tutto.
-          <b>Per tecnico</b>: le righe una per una — ed è lì che si corregge una quantità
-          sbagliata nel file di partenza.</p>
+          <b>Per articolo</b>: una riga per articolo, quanto se n'è andato in tutto —
+          premi la riga per aprire le sue righe e correggerle. <b>Per tecnico</b>: le righe
+          una per una, già tutte aperte. Le quantità si correggono da tutte e due.</p>
       </div>
       <div class="bd flush"><div class="tw tall" id="consPerArt"></div></div>
       <div class="bd flush" style="border-top:1px solid var(--ink-200)"><div class="tw tall" id="consPerTec"></div></div>
@@ -6816,10 +6824,29 @@ function consGruppi(chiave, etichetta) {
   return Object.keys(g).sort(function (a, b) { return g[b].tot - g[a].tot; })
     .map(function (k) { return {nome: k, tot: g[k].tot, righe: g[k].righe}; });
 }
-/* Per articolo: **una riga per articolo**, e basta.
-   Quanto se n'e' andato in tutto e' la domanda; chi l'ha preso e quando si
-   legge nell'altra tabella, dove le righe ci sono tutte e si correggono.
-   Ripetere qui le stesse righe faceva solo lunghezza. */
+/* Per articolo: **una riga per articolo**. Il dettaglio non sta sempre
+   aperto sotto ogni articolo — faceva solo lunghezza — ma si apre cliccando
+   la riga, ed e' li' che si corregge la quantita' di quell'articolo senza
+   doverla cercare nell'altra tabella. */
+var consArtAperto = '';
+function apriArt(nome) {
+  consArtAperto = (consArtAperto === nome ? '' : nome);
+  consTabellaArt('consPerArt');
+}
+/* le righe di un articolo, con il campo per correggere la quantita' */
+function consDettArt(G) {
+  var h = '<table class="t mini"><thead><tr><th>Quando</th><th>Tecnico</th>' +
+    '<th>Azienda</th><th class="n">Quantit\u00e0</th><th>File</th></tr></thead><tbody>';
+  G.righe.slice().sort(function (a, b) { return String(a.data).localeCompare(String(b.data)); })
+    .forEach(function (x) {
+      h += '<tr><td class="mono dim">' + dataIt(x.data) + '</td>' +
+        '<td>' + esc(x.r.tec || '\u2014') + '</td>' +
+        '<td class="dim">' + esc(azBreve(x.r.az) || '\u2014') + '</td>' +
+        consQtaCella(x) +
+        '<td class="dim">' + esc(x.file) + '</td></tr>';
+    });
+  return h + '</tbody></table>';
+}
 function consTabellaArt(host) {
   var gr = consGruppi(function (x) {
     var a = art(x.r.art); return a ? a.voce : (x.r.desc || '\u2014');
@@ -6837,7 +6864,9 @@ function consTabellaArt(host) {
       if (dal === null || x.data < dal) dal = x.data;
       if (al === null || x.data > al) al = x.data;
     });
-    h += '<tr><td class="voce">' + esc(G.nome) + '</td>' +
+    var ap = (consArtAperto === G.nome);
+    h += '<tr class="apri' + (ap ? ' su' : '') + '" data-cart="' + esc(G.nome) + '">' +
+      '<td class="voce"><span class="cvr">' + (ap ? '\u25be' : '\u25b8') + '</span> ' + esc(G.nome) + '</td>' +
       '<td class="n mono"><b>' + nf(G.tot, 2) + '</b> <span class="um">' + esc(um) + '</span></td>' +
       '<td class="n mono dim">' + G.righe.length + '</td>' +
       '<td>' + (Object.keys(az).map(function (z) {
@@ -6845,6 +6874,7 @@ function consTabellaArt(host) {
           esc(z) + ' \u00b7 ' + nf(az[z], 2) + '</span>'; }).join(' ') || '<span class="p sotto">\u2014</span>') + '</td>' +
       '<td class="dim">' + (Object.keys(tc).sort().map(esc).join(', ') || '\u2014') + '</td>' +
       '<td class="mono dim">' + (dal === al ? dataIt(dal) : dataIt(dal) + ' \u2014 ' + dataIt(al)) + '</td></tr>';
+    if (ap) h += '<tr class="det"><td colspan="6">' + consDettArt(G) + '</td></tr>';
   });
   el(host).innerHTML = h + '</tbody></table>';
 }
@@ -6877,6 +6907,13 @@ document.addEventListener('keydown', function (ev) {
   var t = ev.target;
   if (!t || !t.getAttribute || t.getAttribute('data-cqta') === null) return;
   ev.preventDefault(); t.blur();
+});
+document.addEventListener('click', function (ev) {
+  var t = ev.target;
+  if (t && t.closest && t.closest('input,select,button,a')) return;
+  var tr = t && t.closest ? t.closest('tr[data-cart]') : null;
+  if (!tr) return;
+  apriArt(tr.getAttribute('data-cart'));
 });
 
 function rConsDett() {
@@ -7827,7 +7864,7 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   giacFurg: giacFurg, suiFurgoni: suiFurgoni, giacFurgTutte: giacFurgTutte,
   aggiungiMov: aggiungiMov, effMag: effMag, leggiDdt: leggiDdt, abbinaRiga: abbinaRiga,
   leggiConsumi: leggiConsumi, rCons: rCons, consQta: consQta, rConsDett: rConsDett,
-  consRighePiatte: consRighePiatte,
+  consRighePiatte: consRighePiatte, apriArt: apriArt,
   effFurg: effFurg, dotRiga: dotRiga, dotPiano: dotPiano, rDot: rDot,
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
