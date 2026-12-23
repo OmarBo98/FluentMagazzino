@@ -1937,8 +1937,8 @@ tr.riga-no td{opacity:.5}
         <p style="margin:0;font-size:12.5px;color:var(--ink-600)">Lo stesso contenuto letto in due modi.
           <b>Per articolo</b>: una riga per articolo. Il totale si corregge lì, e si
           spalma sulle righe tenendo le proporzioni; premi la riga per aprirle e
-          correggerle una per una. <b>Per tecnico</b>: le righe
-          una per una, già tutte aperte. Le quantità si correggono da tutte e due.</p>
+          correggerle una per una. <b>Per tecnico</b>: quanto è
+          uscito di ciascun articolo per mano di chi. Le quantità si correggono da tutte e due.</p>
       </div>
       <div class="bd flush"><div class="tw tall" id="consPerArt"></div></div>
       <div class="bd flush" style="border-top:1px solid var(--ink-200)"><div class="tw tall" id="consPerTec"></div></div>
@@ -5945,6 +5945,12 @@ document.addEventListener('change', function (ev) {
     if (!consQtaArt(ca, t.value)) { rConsDett(); toast('Quantit\u00e0 non valida', true); }
     return;
   }
+  var ct = t.getAttribute('data-cqtec');
+  if (ct !== null && ct !== undefined) {
+    var pt = ct.split('\u001f');
+    if (!consQtaTecArt(pt[0], pt[1], t.value)) { rConsDett(); toast('Quantit\u00e0 non valida', true); }
+    return;
+  }
   if (t.id === 'consTuttoAz' && pendCons) {
     /* se tutte ce l'hanno già, scegliere qui vuol dire riscriverle tutte:
        non c'è altro da fare con quella scelta */
@@ -6904,26 +6910,45 @@ function consTabellaArt(host) {
   el(host).innerHTML = h + '</tbody></table>';
 }
 
-/* Per tecnico: qui ci sono le righe vere, una per una, ed e' qui che si
-   correggono le quantita'. */
+/* Per tecnico: **quanto e' uscito di ciascun articolo**, non i singoli
+   movimenti. Chi li vuole li trova aprendo l'articolo nell'altra tabella. */
 function consTabellaTec(host) {
   var gr = consGruppi(function (x) { return x.r.tec; });
   if (!gr.length) { el(host).innerHTML = ''; return; }
-  var h = '<table class="t"><thead><tr><th>Tecnico</th><th>Quando</th><th>Articolo</th>' +
-    '<th>Azienda</th><th class="n">Quantit\u00e0</th><th>File</th></tr></thead><tbody>';
+  var h = '<table class="t"><thead><tr><th>Tecnico \u00b7 articolo</th>' +
+    '<th class="n">Consumato</th><th class="n">Righe</th><th>Aziende</th>' +
+    '<th>Dal \u2014 al</th></tr></thead><tbody>';
   gr.forEach(function (G) {
-    h += '<tr class="gr"><td class="voce"><b>' + esc(G.nome) + '</b></td><td colspan="3" class="dim">' +
-      plur(G.righe.length, 'riga', 'righe') + '</td>' +
-      '<td class="n mono"><b>' + nf(G.tot, 2) + '</b></td><td></td></tr>';
-    G.righe.slice().sort(function (a, b) { return String(a.data).localeCompare(String(b.data)); })
-      .forEach(function (x) {
-        var a2 = art(x.r.art);
-        h += '<tr><td></td><td class="mono dim">' + dataIt(x.data) + '</td>' +
-          '<td class="dim">' + esc(a2 ? a2.voce : x.r.desc) + '</td>' +
-          '<td class="dim">' + esc(azBreve(x.r.az) || '\u2014') + '</td>' +
-          consQtaCella(x) +
-          '<td class="dim">' + esc(x.file) + '</td></tr>';
+    var sotto = {}, ordine = [];
+    G.righe.forEach(function (x) {
+      var k = chiaveArt(x);
+      if (!sotto[k]) { sotto[k] = {tot: 0, righe: []}; ordine.push(k); }
+      sotto[k].tot += Number(x.r.qta) || 0;
+      sotto[k].righe.push(x);
+    });
+    ordine.sort(function (a, b) { return sotto[b].tot - sotto[a].tot; });
+    h += '<tr class="gr"><td class="voce"><b>' + esc(G.nome) + '</b></td>' +
+      '<td class="n mono"><b>' + nf(G.tot, 2) + '</b></td>' +
+      '<td class="n mono dim">' + G.righe.length + '</td>' +
+      '<td colspan="2" class="dim">' + plur(ordine.length, 'articolo', 'articoli') + '</td></tr>';
+    ordine.forEach(function (k) {
+      var P = sotto[k], az = {}, um = '', dal = null, al = null;
+      P.righe.forEach(function (x) {
+        if (x.r.az) az[azBreve(x.r.az)] = (az[azBreve(x.r.az)] || 0) + (Number(x.r.qta) || 0);
+        var a = art(x.r.art); if (!um) um = x.r.um || (a ? a.um : '');
+        if (dal === null || x.data < dal) dal = x.data;
+        if (al === null || x.data > al) al = x.data;
       });
+      h += '<tr><td class="dim" style="padding-left:20px">' + esc(k) + '</td>' +
+        '<td class="n"><input class="ed qta" data-cqtec="' + esc(G.nome) + '\u001f' + esc(k) + '" ' +
+          'value="' + nf(P.tot, 2) + '" inputmode="decimal" style="width:84px;text-align:right">' +
+          '<span class="um">' + esc(um) + '</span></td>' +
+        '<td class="n mono dim">' + P.righe.length + '</td>' +
+        '<td>' + (Object.keys(az).map(function (z) {
+          return '<span class="p bl">' + esc(z) + ' \u00b7 ' + nf(az[z], 2) + '</span>'; }).join(' ') ||
+          '<span class="p sotto">\u2014</span>') + '</td>' +
+        '<td class="mono dim">' + (dal === al ? dataIt(dal) : dataIt(dal) + ' \u2014 ' + dataIt(al)) + '</td></tr>';
+    });
   });
   el(host).innerHTML = h + '</tbody></table>';
 }
@@ -6931,7 +6956,8 @@ document.addEventListener('keydown', function (ev) {
   if (ev.key !== 'Enter') return;
   var t = ev.target;
   if (!t || !t.getAttribute) return;
-  if (t.getAttribute('data-cqta') === null && t.getAttribute('data-cqart') === null) return;
+  if (t.getAttribute('data-cqta') === null && t.getAttribute('data-cqart') === null &&
+      t.getAttribute('data-cqtec') === null) return;
   ev.preventDefault(); t.blur();
 });
 document.addEventListener('click', function (ev) {
@@ -6956,7 +6982,15 @@ function rConsDett() {
    hanno, e l'ultima si prende il resto dell'arrotondamento, cosi' la somma
    torna esatta. Righe tutte a zero: si divide in parti uguali. */
 function consQtaArt(nome, valore) {
-  var righe = consRighePiatte().filter(function (x) { return chiaveArt(x) === nome; });
+  return spalmaSu(consRighePiatte().filter(function (x) { return chiaveArt(x) === nome; }), valore);
+}
+/* lo stesso, ma per un articolo dentro un tecnico */
+function consQtaTecArt(tec, nome, valore) {
+  return spalmaSu(consRighePiatte().filter(function (x) {
+    return (x.r.tec || '\u2014') === tec && chiaveArt(x) === nome;
+  }), valore);
+}
+function spalmaSu(righe, valore) {
   if (!righe.length) return false;
   var q = parseQta(String(valore)).n;
   if (q === null || !(q >= 0)) return false;
@@ -7936,6 +7970,7 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   aggiungiMov: aggiungiMov, effMag: effMag, leggiDdt: leggiDdt, abbinaRiga: abbinaRiga,
   leggiConsumi: leggiConsumi, rCons: rCons, consQta: consQta, rConsDett: rConsDett,
   consRighePiatte: consRighePiatte, apriArt: apriArt, consQtaArt: consQtaArt,
+  consQtaTecArt: consQtaTecArt,
   effFurg: effFurg, dotRiga: dotRiga, dotPiano: dotPiano, rDot: rDot,
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
