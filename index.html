@@ -5634,7 +5634,17 @@ function gdScrivi() {
 }
 
 /* --------------------- unione a tre vie delle modifiche --------------------- */
-var GD_LISTE = ['art', 'inv', 'mov', 'conf', 'lamp', 'listino', 'furgoni', 'ddt'];
+/* Ogni elenco con un `id` va qui dentro, se no l'unione lo prende **intero**
+   dal remoto e ogni modifica fatta qui sparisce. `cons` mancava: le
+   correzioni a mano delle quantita' tornavano indietro da sole. */
+var GD_LISTE = ['art', 'inv', 'mov', 'conf', 'lamp', 'listino', 'furgoni', 'ddt', 'cons'];
+/* quando una cosa e' stata corretta a mano, e da che parte */
+function manoAt(x) {
+  if (!x) return 0;
+  var t = Number(x.manoAt) || 0;
+  if (x.righe) x.righe.forEach(function (r) { t = Math.max(t, Number(r.manoAt) || 0); });
+  return t;
+}
 function perId(l) {
   var o = {};
   (l || []).forEach(function (x) { if (x && x.id) o[x.id] = x; });
@@ -5650,6 +5660,10 @@ function gdUnisciLista(base, loc, rem) {
   (rem || []).forEach(function (r) {
     var id = r.id, b = B[id], l = L[id];
     if (!l) { if (b) return; metti(r); return; }          /* cancellato in locale */
+    /* una correzione fatta a mano non la butta via nessuno: fra le due
+       versioni vale quella corretta piu' di recente, chiunque l'abbia fatta */
+    var mL = manoAt(l), mR = manoAt(r);
+    if ((mL || mR) && mL !== mR && !ug(l, r)) { metti(mL > mR ? l : r); return; }
     var lC = b ? !ug(l, b) : true, rC = b ? !ug(r, b) : true;
     if (lC && rC && !ug(l, r)) { conf++; metti(r); }
     else if (lC && !rC) metti(l);
@@ -5680,6 +5694,9 @@ function gdUnisci(base, loc, rem) {
     } else sOut[k] = sl[k];
   });
   out.settings = sOut;
+  out.forn = (rem.forn || []).concat((loc.forn || []).filter(function (f) {
+    return (rem.forn || []).indexOf(f) < 0;
+  }));
   out.files = (rem.files || []).concat((loc.files || []).filter(function (f) {
     return !(rem.files || []).some(function (g) { return g.nome === f.nome && g.at === f.at; });
   }));
@@ -5894,11 +5911,11 @@ document.addEventListener('change', function (ev) {
   if (t.id === 'fMvFurg' || t.id === 'fMvAz') { rMov(); return; }
   if (t.id === 'mvLuogo') { azDalLuogo(); return; }
   if ((id = t.getAttribute('data-mvaz'))) {
-    S.mov.forEach(function (m) { if (m.id === id) { m.az = t.value; m.azMano = 1; } });
+    S.mov.forEach(function (m) { if (m.id === id) { m.az = t.value; m.azMano = 1; m.manoAt = Date.now(); } });
     tocca(); persist(); aggiorna(); return;
   }
   if ((id = t.getAttribute('data-mvtec')) !== null && id !== undefined && t.getAttribute('data-mvtec')) {
-    S.mov.forEach(function (m) { if (m.id === id) m.tec = tecNorm(t.value); });
+    S.mov.forEach(function (m) { if (m.id === id) { m.tec = tecNorm(t.value); m.manoAt = Date.now(); } });
     tocca(); persist(); aggiorna(); return;
   }
   if (t.id === 'fDotCat' || t.id === 'fDotScritti' || t.id === 'dtModo' || t.id === 'dtProv') { rDot(); return; }
@@ -6967,9 +6984,10 @@ function consQtaArt(nome, valore) {
   righe.forEach(function (x, k) {
     x.r.qta = quote[k];
     x.r.qtaMano = 1;
+    x.r.manoAt = Date.now();
     if (x.r.mov) {
       var m = S.mov.filter(function (y) { return y.id === x.r.mov; })[0];
-      if (m) m.qta = quote[k];
+      if (m) { m.qta = quote[k]; m.qtaMano = 1; m.manoAt = Date.now(); }
     }
   });
   tocca(); persist(); aggiorna(); rConsDett();
@@ -6989,9 +7007,10 @@ function consQta(doc, j, valore) {
   if (q === r.qta) return false;
   r.qta = q;
   r.qtaMano = 1;
+  r.manoAt = Date.now();
   if (r.mov) {
     var m = S.mov.filter(function (x) { return x.id === r.mov; })[0];
-    if (m) m.qta = q;
+    if (m) { m.qta = q; m.qtaMano = 1; m.manoAt = Date.now(); }
   }
   tocca(); persist(); aggiorna();
   /* `aggiorna()` ridisegna la sezione aperta; queste due tabelle vanno
@@ -7935,6 +7954,7 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   ddtApplica: ddtApplica, ddtAggiungi: ddtAggiungi, ddtAnteriore: ddtAnteriore,
   furgSel: function (v) { if (v !== undefined) { furgSel = v; rMov(); } return furgSel; },
   GD: GD, gd: function () { return gd; }, gdUnisci: gdUnisci, gdUnisciLista: gdUnisciLista,
+  manoAt: manoAt, GD_LISTE: GD_LISTE,
   gdEntra: gdEntra, gdTira: gdTira, gdSpingi: gdSpingi, gdStato: gdStato, gdConf: gdConf,
   gdRiprendi: gdRiprendi, gdChiedi: gdChiedi,
   gdConfScrivi: gdConfScrivi, gdChiEntra: gdChiEntra, gdEsci: gdEsci};
