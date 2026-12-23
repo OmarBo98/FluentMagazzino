@@ -1552,6 +1552,7 @@ input.ed.pbad{border-color:var(--am-600);background:var(--am-50)}
 #consPerArt tr.apri.su td{background:var(--ink-50);border-top:1px solid var(--ink-200)}
 #consPerArt tr.apri.su td.voce{font-weight:600}
 #consPerArt .cvr{color:var(--ink-400);font-size:10px}
+#consPerArt input.tot{font-weight:600}
 #consPerArt tr.det>td{padding:0 0 10px 20px;background:var(--ink-50)}
 #consPerArt table.mini{margin:0;font-size:12px;background:var(--card)}
 #consPerArt table.mini th{font-size:11px}
@@ -1934,8 +1935,9 @@ tr.riga-no td{opacity:.5}
       <h3>Che cosa dicono i file<span class="hint">le quantità sono modificabili: correggendo qui si corregge anche lo scarico</span></h3>
       <div class="bd">
         <p style="margin:0;font-size:12.5px;color:var(--ink-600)">Lo stesso contenuto letto in due modi.
-          <b>Per articolo</b>: una riga per articolo, quanto se n'è andato in tutto —
-          premi la riga per aprire le sue righe e correggerle. <b>Per tecnico</b>: le righe
+          <b>Per articolo</b>: una riga per articolo. Il totale si corregge lì, e si
+          spalma sulle righe tenendo le proporzioni; premi la riga per aprirle e
+          correggerle una per una. <b>Per tecnico</b>: le righe
           una per una, già tutte aperte. Le quantità si correggono da tutte e due.</p>
       </div>
       <div class="bd flush"><div class="tw tall" id="consPerArt"></div></div>
@@ -5921,6 +5923,11 @@ document.addEventListener('change', function (ev) {
     if (!consQta(pz[0], Number(pz[1]), t.value)) { rConsDett(); toast('Quantit\u00e0 non valida', true); }
     return;
   }
+  var ca = t.getAttribute('data-cqart');
+  if (ca !== null && ca !== undefined) {
+    if (!consQtaArt(ca, t.value)) { rConsDett(); toast('Quantit\u00e0 non valida', true); }
+    return;
+  }
   if (t.id === 'consTuttoAz' && pendCons) {
     /* se tutte ce l'hanno già, scegliere qui vuol dire riscriverle tutte:
        non c'è altro da fare con quella scelta */
@@ -6847,10 +6854,9 @@ function consDettArt(G) {
     });
   return h + '</tbody></table>';
 }
+function chiaveArt(x) { var a = art(x.r.art); return a ? a.voce : (x.r.desc || '\u2014'); }
 function consTabellaArt(host) {
-  var gr = consGruppi(function (x) {
-    var a = art(x.r.art); return a ? a.voce : (x.r.desc || '\u2014');
-  });
+  var gr = consGruppi(chiaveArt);
   if (!gr.length) { el(host).innerHTML = ''; return; }
   var h = '<table class="t"><thead><tr><th>Articolo</th><th class="n">Consumato</th>' +
     '<th class="n">Righe</th><th>Aziende</th><th>Tecnici</th><th>Dal \u2014 al</th>' +
@@ -6867,7 +6873,9 @@ function consTabellaArt(host) {
     var ap = (consArtAperto === G.nome);
     h += '<tr class="apri' + (ap ? ' su' : '') + '" data-cart="' + esc(G.nome) + '">' +
       '<td class="voce"><span class="cvr">' + (ap ? '\u25be' : '\u25b8') + '</span> ' + esc(G.nome) + '</td>' +
-      '<td class="n mono"><b>' + nf(G.tot, 2) + '</b> <span class="um">' + esc(um) + '</span></td>' +
+      '<td class="n"><input class="ed qta tot" data-cqart="' + esc(G.nome) + '" ' +
+        'value="' + nf(G.tot, 2) + '" inputmode="decimal" style="width:84px;text-align:right">' +
+        '<span class="um">' + esc(um) + '</span></td>' +
       '<td class="n mono dim">' + G.righe.length + '</td>' +
       '<td>' + (Object.keys(az).map(function (z) {
         return '<span class="p ' + (azElenco().map(azBreve).indexOf(z) === 0 ? 'ok' : 'bl') + '">' +
@@ -6905,7 +6913,8 @@ function consTabellaTec(host) {
 document.addEventListener('keydown', function (ev) {
   if (ev.key !== 'Enter') return;
   var t = ev.target;
-  if (!t || !t.getAttribute || t.getAttribute('data-cqta') === null) return;
+  if (!t || !t.getAttribute) return;
+  if (t.getAttribute('data-cqta') === null && t.getAttribute('data-cqart') === null) return;
   ev.preventDefault(); t.blur();
 });
 document.addEventListener('click', function (ev) {
@@ -6922,6 +6931,49 @@ function rConsDett() {
   c.style.display = '';
   consTabellaArt('consPerArt');
   consTabellaTec('consPerTec');
+}
+
+/* Correggere il **totale** di un articolo: il numero giusto spesso si sa
+   sull'insieme («di quel prodotto ne sono usciti 6, non 14»), non riga per
+   riga. Il totale nuovo si spalma sulle righe tenendo le proporzioni che
+   hanno, e l'ultima si prende il resto dell'arrotondamento, cosi' la somma
+   torna esatta. Righe tutte a zero: si divide in parti uguali. */
+function consQtaArt(nome, valore) {
+  var righe = consRighePiatte().filter(function (x) { return chiaveArt(x) === nome; });
+  if (!righe.length) return false;
+  var q = parseQta(String(valore)).n;
+  if (q === null || !(q >= 0)) return false;
+  q = Math.round(q * 100) / 100;
+  var tot = righe.reduce(function (a, x) { return a + (Number(x.r.qta) || 0); }, 0);
+  tot = Math.round(tot * 100) / 100;
+  if (q === tot) return false;
+  var quote = [], somma = 0, i;
+  for (i = 0; i < righe.length - 1; i++) {
+    var parte = tot > 0 ? (Number(righe[i].r.qta) || 0) * q / tot : q / righe.length;
+    parte = Math.round(parte * 100) / 100;
+    quote.push(parte); somma = Math.round((somma + parte) * 100) / 100;
+  }
+  var ultima = Math.round((q - somma) * 100) / 100;
+  if (ultima < 0) {                      /* l'arrotondamento ha sforato: parti uguali */
+    quote = []; somma = 0;
+    for (i = 0; i < righe.length - 1; i++) {
+      var p2 = Math.round(q / righe.length * 100) / 100;
+      quote.push(p2); somma = Math.round((somma + p2) * 100) / 100;
+    }
+    ultima = Math.round((q - somma) * 100) / 100;
+    if (ultima < 0) ultima = 0;
+  }
+  quote.push(ultima);
+  righe.forEach(function (x, k) {
+    x.r.qta = quote[k];
+    x.r.qtaMano = 1;
+    if (x.r.mov) {
+      var m = S.mov.filter(function (y) { return y.id === x.r.mov; })[0];
+      if (m) m.qta = quote[k];
+    }
+  });
+  tocca(); persist(); aggiorna(); rConsDett();
+  return true;
 }
 
 /* La quantita' corretta a mano scende fino al movimento: la riga
@@ -7864,7 +7916,7 @@ window.FM = {S: function () { return S; }, giac: giac, stato: stato, consumo: co
   giacFurg: giacFurg, suiFurgoni: suiFurgoni, giacFurgTutte: giacFurgTutte,
   aggiungiMov: aggiungiMov, effMag: effMag, leggiDdt: leggiDdt, abbinaRiga: abbinaRiga,
   leggiConsumi: leggiConsumi, rCons: rCons, consQta: consQta, rConsDett: rConsDett,
-  consRighePiatte: consRighePiatte, apriArt: apriArt,
+  consRighePiatte: consRighePiatte, apriArt: apriArt, consQtaArt: consQtaArt,
   effFurg: effFurg, dotRiga: dotRiga, dotPiano: dotPiano, rDot: rDot,
   conto: conto, azMov: azMov, azElenco: azElenco, azNorm: azNorm, rAz: rAz,
   tecElenco: tecElenco, tecNorm: tecNorm, azSospetti: azSospetti, tecAz: tecAz, tocca: tocca,
